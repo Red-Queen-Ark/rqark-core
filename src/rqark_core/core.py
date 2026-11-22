@@ -16,7 +16,7 @@ from rqark_core.types.provider import Provider
 from rqark_core.types.tool import BaseTool, PlanItem, ToolContext
 
 if TYPE_CHECKING:
-    from openai import AsyncOpenAI, AsyncStream
+    from openai import AsyncStream
 
 # Written in place of the result a cancelled turn never got, so the tool call the
 # model asked for stays in the transcript instead of being dropped with the turn.
