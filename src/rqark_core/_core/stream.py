@@ -100,15 +100,33 @@ class ToolHandler:
             return None
 
     async def use_tools(self, msg: AssistantMessage, tool_map: dict[str, BaseTool], history: list[Message], ctx: ToolContext) -> None:
+        """Run every tool call of one assistant message concurrently and emit each as it lands.
+
+        One lock serialises the emits so publish order stays equal to seq order; without it a
+        reader drops the frame whose seq arrives out of order. History still takes the results
+        in `msg.tool_calls` order so a stored or cancelled turn replays unchanged.
+        """
         if not msg.tool_calls:
             return
-        tool_msgs = await asyncio.gather(*[self._run_tool(tc, tool_map, ctx) for tc in msg.tool_calls], return_exceptions=True)
-        for tc, tool_msg in zip(msg.tool_calls, tool_msgs):
-            if isinstance(tool_msg, BaseException):
-                tool_msg = ToolMessage(tc.id, f'Error: {tool_msg}', tc.name, tc.arguments)
-            history.append(tool_msg)
-            await self._emit_message(tool_msg)
-            await self._emit_chunk(Chunk('tool_result', tool_msg))
+        emit_lock = asyncio.Lock()
+        results: dict[str, ToolMessage] = {}
+
+        async def run(tc: ToolCall) -> None:
+            tool_msg = await self._run_tool(tc, tool_map, ctx)
+            results[tc.id] = tool_msg
+            async with emit_lock:
+                await self._emit_message(tool_msg)
+                await self._emit_chunk(Chunk('tool_result', tool_msg))
+
+        outcome = await asyncio.gather(*[run(tc) for tc in msg.tool_calls], return_exceptions=True)
+        for tc, exc in zip(msg.tool_calls, outcome):
+            if isinstance(exc, BaseException):
+                tool_msg = ToolMessage(tc.id, f'Error: {exc}', tc.name, tc.arguments)
+                results[tc.id] = tool_msg
+                async with emit_lock:
+                    await self._emit_message(tool_msg)
+                    await self._emit_chunk(Chunk('tool_result', tool_msg))
+            history.append(results[tc.id])
 
     async def _run_tool(self, tc: ToolCall, tool_map: dict[str, BaseTool], ctx: ToolContext) -> ToolMessage:
         name = tc.name
