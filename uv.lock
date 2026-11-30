@@ -1270,6 +1270,7 @@ source = { editable = "." }
 dependencies = [
     { name = "ddgs" },
     { name = "httpx" },
+    { name = "lxml", marker = "sys_platform == 'win32'" },
     { name = "markitdown", extra = ["docx", "pdf"] },
     { name = "openai" },
     { name = "tzdata" },
@@ -1289,6 +1290,7 @@ dev = [
 requires-dist = [
     { name = "ddgs", specifier = ">=0.5.3" },
     { name = "httpx", specifier = ">=0.28.1" },
+    { name = "lxml", marker = "sys_platform == 'win32'", specifier = "<6.2.1" },
     { name = "markitdown", extras = ["docx", "pdf"], specifier = ">=0.1.9" },
     { name = "openai", specifier = ">=2.37.0" },
     { name = "tzdata", specifier = ">=2026.3" },

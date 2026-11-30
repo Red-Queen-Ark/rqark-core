@@ -16,6 +16,7 @@ classifiers = [
 dependencies = [
     "openai>=2.37.0",
     "ddgs>=0.5.3",
+    "lxml<6.2.1; sys_platform == 'win32'",
     "httpx>=0.28.1",
     "tzdata>=2026.3",
     "markitdown[docx,pdf]>=0.1.9",
