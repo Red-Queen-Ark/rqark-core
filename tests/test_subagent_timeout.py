@@ -3,9 +3,9 @@ from typing import Any
 
 from rqark_core.core import AgentCore
 from rqark_core.tools import SubAgent
-from rqark_core.types.chat import AssistantMessage, ToolCall, ToolMessage, UserMessage
+from rqark_core.types.chat import AssistantMessage, Chunk, ToolCall, ToolMessage, UserMessage
 from rqark_core.types.provider import Provider
-from rqark_core.types.tool import ToolContext
+from rqark_core.types.tool import BaseTool, ToolContext
 
 PROVIDER = Provider('model', 'http://test', 0, 'key')
 
@@ -53,6 +53,35 @@ def test_a_stalled_provider_stops_on_the_idle_clock_not_the_total(monkeypatch: A
     tool = SubAgent([], [], idle_timeout=0.1, timeout=30)
     result = asyncio.run(_run(tool, _Core()))
     assert 'made no progress for 0.1s' in result
+
+
+def test_a_running_tool_is_not_mistaken_for_a_stall(monkeypatch: Any):
+    """The bug this guards: a tool call emits one chunk, then silence while it runs."""
+
+    class Slow(BaseTool):
+        @property
+        def name(self) -> str:
+            return 'slow'
+
+        @property
+        def timeout(self) -> float:
+            return 0.3
+
+        def get_openai_schema(self) -> dict[str, Any]:
+            return {'type': 'function', 'function': {'name': 'slow', 'parameters': {}}}
+
+        async def run(self, ctx: ToolContext | None = None, **kwargs: Any) -> str:
+            await asyncio.sleep(0.3)
+            return 'done'
+
+    async def chat(self, provider, messages, prompts=(), tools=(), partial=None):
+        await self._emit_chunk(Chunk('tool_calls', [ToolCall('a', 'function', 'slow', '{}')]))
+        await asyncio.sleep(0.25)
+        return [AssistantMessage('finished')], None
+
+    monkeypatch.setattr(AgentCore, 'chat', chat)
+    tool = SubAgent([], [Slow()], idle_timeout=0.1, timeout=10)
+    assert asyncio.run(_run(tool, _Core())) == 'finished'
 
 
 def test_a_stalled_run_reports_the_work_it_finished(monkeypatch: Any):

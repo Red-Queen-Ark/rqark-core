@@ -100,6 +100,16 @@ class SubAgent(BaseTool):
         body = _render_partial(partial)
         return f'{head}\n\n{body}' if body else head
 
+    def _tool_window(self) -> float:
+        """How long the subagent may stay silent while a tool it called is running.
+
+        A tool call emits one chunk and then nothing until its result lands, so the
+        idle clock would stop a run whose own tool was still working. The window is
+        the longest timeout the subagent's tools can take, plus the guard.
+        """
+        longest = max((t.timeout or self._tool_timeout for t in self.tools), default=self._tool_timeout)
+        return longest + GUARD
+
     def _deadline(self) -> float:
         """Stay a few seconds inside the outer tool timeout.
 
@@ -123,6 +133,7 @@ class SubAgent(BaseTool):
 
         loop = asyncio.get_running_loop()
         progress_at = loop.time()
+        tools_until = 0.0
 
         def touch() -> None:
             nonlocal progress_at
@@ -130,7 +141,11 @@ class SubAgent(BaseTool):
 
         @core.on_chunk()
         async def forward_chunk(ev: AgentPayload[Chunk]):
+            nonlocal tools_until
             touch()
+            content = ev.payload.content
+            if ev.payload.type == 'tool_calls' and isinstance(content, list):
+                tools_until = loop.time() + self._tool_window()
             await parent._emit('chunk', ev)
 
         @core.on_message()
@@ -151,7 +166,8 @@ class SubAgent(BaseTool):
         reason = ''
         while not task.done():
             now = loop.time()
-            idle_left = progress_at + self._idle_timeout - now
+            idle_from = max(progress_at, tools_until)
+            idle_left = idle_from + self._idle_timeout - now
             run_left = deadline - now
             if idle_left <= 0:
                 reason = f'it made no progress for {self._idle_timeout:g}s'
