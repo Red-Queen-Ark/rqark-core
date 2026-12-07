@@ -50,9 +50,22 @@ def test_a_stalled_provider_stops_on_the_idle_clock_not_the_total(monkeypatch: A
         return [AssistantMessage('never')], None
 
     monkeypatch.setattr(AgentCore, 'chat', chat)
-    tool = SubAgent([], [], idle_timeout=0.1, timeout=30)
+    tool = SubAgent([], [], idle_timeout=0.1, startup_timeout=0.1, timeout=30)
     result = asyncio.run(_run(tool, _Core()))
     assert 'made no progress for 0.1s' in result
+
+
+def test_the_first_token_gets_the_startup_window_not_the_idle_one(monkeypatch: Any):
+    """The bug this guards: 60s counted from the call, so a slow first token read as idle."""
+
+    async def chat(self, provider, messages, prompts=(), tools=(), partial=None):
+        await asyncio.sleep(0.3)
+        await self._emit_chunk(Chunk('content', 'hi'))
+        return [AssistantMessage('finished')], None
+
+    monkeypatch.setattr(AgentCore, 'chat', chat)
+    tool = SubAgent([], [], idle_timeout=0.1, startup_timeout=1, timeout=10)
+    assert asyncio.run(_run(tool, _Core())) == 'finished'
 
 
 def test_a_running_tool_is_not_mistaken_for_a_stall(monkeypatch: Any):

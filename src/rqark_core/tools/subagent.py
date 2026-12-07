@@ -9,6 +9,7 @@ from rqark_core.types.prompt import BasePrompt
 from rqark_core.types.tool import BaseTool, PlanItem, ToolContext
 
 IDLE_TIMEOUT = 60
+STARTUP_TIMEOUT = 300
 ABSOLUTE_TIMEOUT = 1800
 TOOL_TIMEOUT = 120
 POLL_INTERVAL = 0.5
@@ -53,10 +54,11 @@ def _render_partial(turn: Sequence[Message]) -> str:
 
 
 class SubAgent(BaseTool):
-    def __init__(self, prompts: Sequence[BasePrompt], tools: Sequence[BaseTool], idle_timeout: float = IDLE_TIMEOUT, timeout: float = ABSOLUTE_TIMEOUT, tool_timeout: float = TOOL_TIMEOUT):
+    def __init__(self, prompts: Sequence[BasePrompt], tools: Sequence[BaseTool], idle_timeout: float = IDLE_TIMEOUT, startup_timeout: float = STARTUP_TIMEOUT, timeout: float = ABSOLUTE_TIMEOUT, tool_timeout: float = TOOL_TIMEOUT):
         self.prompts = prompts
         self.tools = tools
         self._idle_timeout = idle_timeout
+        self._startup_timeout = startup_timeout
         self._timeout = timeout
         self._tool_timeout = tool_timeout
 
@@ -93,10 +95,10 @@ class SubAgent(BaseTool):
         """Build the result of a stopped subagent out of whatever it had finished.
 
         A stopped run is reported as an error so the parent looks at it, but the
-        partial turn travels with it: the parent can resend a narrower task
-        instead of paying for the same work twice.
+        partial turn travels with it and the parent is told to carry on from that
+        work: re-sending the same task restarts it from nothing and can loop.
         """
-        head = f'Error: subagent stopped because {reason}. The work it finished before stopping is kept below; delegate the remaining steps to a narrower subagent.'
+        head = f'Error: subagent stopped because {reason}. The work it finished before stopping is kept below; continue from it yourself instead of delegating the same task again.'
         body = _render_partial(partial)
         return f'{head}\n\n{body}' if body else head
 
@@ -134,10 +136,12 @@ class SubAgent(BaseTool):
         loop = asyncio.get_running_loop()
         progress_at = loop.time()
         tools_until = 0.0
+        started_output = False
 
         def touch() -> None:
-            nonlocal progress_at
+            nonlocal progress_at, started_output
             progress_at = loop.time()
+            started_output = True
 
         @core.on_chunk()
         async def forward_chunk(ev: AgentPayload[Chunk]):
@@ -166,11 +170,12 @@ class SubAgent(BaseTool):
         reason = ''
         while not task.done():
             now = loop.time()
+            budget = self._idle_timeout if started_output else self._startup_timeout
             idle_from = max(progress_at, tools_until)
-            idle_left = idle_from + self._idle_timeout - now
+            idle_left = idle_from + budget - now
             run_left = deadline - now
             if idle_left <= 0:
-                reason = f'it made no progress for {self._idle_timeout:g}s'
+                reason = f'it made no progress for {budget:g}s'
                 break
             if run_left <= 0:
                 reason = f'it was still running after {now - started_at:.0f}s'
