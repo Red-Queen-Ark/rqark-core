@@ -9,6 +9,7 @@ from rqark_core.types.prompt import BasePrompt
 from rqark_core.types.tool import BaseTool, PlanItem, ToolContext
 
 IDLE_TIMEOUT = 60
+STARTUP_TIMEOUT = 300
 ABSOLUTE_TIMEOUT = 1800
 TOOL_TIMEOUT = 120
 POLL_INTERVAL = 0.5
@@ -53,10 +54,11 @@ def _render_partial(turn: Sequence[Message]) -> str:
 
 
 class SubAgent(BaseTool):
-    def __init__(self, prompts: Sequence[BasePrompt], tools: Sequence[BaseTool], idle_timeout: float = IDLE_TIMEOUT, timeout: float = ABSOLUTE_TIMEOUT, tool_timeout: float = TOOL_TIMEOUT):
+    def __init__(self, prompts: Sequence[BasePrompt], tools: Sequence[BaseTool], idle_timeout: float = IDLE_TIMEOUT, startup_timeout: float = STARTUP_TIMEOUT, timeout: float = ABSOLUTE_TIMEOUT, tool_timeout: float = TOOL_TIMEOUT):
         self.prompts = prompts
         self.tools = tools
         self._idle_timeout = idle_timeout
+        self._startup_timeout = startup_timeout
         self._timeout = timeout
         self._tool_timeout = tool_timeout
 
@@ -93,12 +95,22 @@ class SubAgent(BaseTool):
         """Build the result of a stopped subagent out of whatever it had finished.
 
         A stopped run is reported as an error so the parent looks at it, but the
-        partial turn travels with it: the parent can resend a narrower task
-        instead of paying for the same work twice.
+        partial turn travels with it and the parent is told to carry on from that
+        work: re-sending the same task restarts it from nothing and can loop.
         """
-        head = f'Error: subagent stopped because {reason}. The work it finished before stopping is kept below; delegate the remaining steps to a narrower subagent.'
+        head = f'Error: subagent stopped because {reason}. The work it finished before stopping is kept below; continue from it yourself instead of delegating the same task again.'
         body = _render_partial(partial)
         return f'{head}\n\n{body}' if body else head
+
+    def _tool_window(self) -> float:
+        """How long the subagent may stay silent while a tool it called is running.
+
+        A tool call emits one chunk and then nothing until its result lands, so the
+        idle clock would stop a run whose own tool was still working. The window is
+        the longest timeout the subagent's tools can take, plus the guard.
+        """
+        longest = max((t.timeout or self._tool_timeout for t in self.tools), default=self._tool_timeout)
+        return longest + GUARD
 
     def _deadline(self) -> float:
         """Stay a few seconds inside the outer tool timeout.
@@ -123,14 +135,21 @@ class SubAgent(BaseTool):
 
         loop = asyncio.get_running_loop()
         progress_at = loop.time()
+        tools_until = 0.0
+        started_output = False
 
         def touch() -> None:
-            nonlocal progress_at
+            nonlocal progress_at, started_output
             progress_at = loop.time()
+            started_output = True
 
         @core.on_chunk()
         async def forward_chunk(ev: AgentPayload[Chunk]):
+            nonlocal tools_until
             touch()
+            content = ev.payload.content
+            if ev.payload.type == 'tool_calls' and isinstance(content, list):
+                tools_until = loop.time() + self._tool_window()
             await parent._emit('chunk', ev)
 
         @core.on_message()
@@ -151,10 +170,12 @@ class SubAgent(BaseTool):
         reason = ''
         while not task.done():
             now = loop.time()
-            idle_left = progress_at + self._idle_timeout - now
+            budget = self._idle_timeout if started_output else self._startup_timeout
+            idle_from = max(progress_at, tools_until)
+            idle_left = idle_from + budget - now
             run_left = deadline - now
             if idle_left <= 0:
-                reason = f'it made no progress for {self._idle_timeout:g}s'
+                reason = f'it made no progress for {budget:g}s'
                 break
             if run_left <= 0:
                 reason = f'it was still running after {now - started_at:.0f}s'
