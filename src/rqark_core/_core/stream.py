@@ -17,6 +17,7 @@ class ChunkHandler:
     def __init__(self, _emit_chunk: EventFunction[Chunk]) -> None:
         self.content = ''
         self.reasoning = ''
+        self.finish_reason: str | None = None
         self.usage: Usage | None = None
         self.tc_acc: dict[int, dict[str, Any]] = {}
         self._emit_chunk = _emit_chunk
@@ -25,7 +26,6 @@ class ChunkHandler:
         tool_calls: list[ToolCall] | None = None
         if self.tc_acc:
             tool_calls = [self._to_tool_call(self.tc_acc[i]) for i in sorted(self.tc_acc)]
-            await self._emit_chunk(Chunk('tool_calls', tool_calls))
         if self.usage:
             await self._emit_chunk(Chunk('usage', self.usage))
         assistant_message = AssistantMessage(content=self.content, tool_calls=tool_calls, reasoning_content=self.reasoning or None, usage=self.usage)
@@ -35,7 +35,10 @@ class ChunkHandler:
         await self.handle_usage(chunk)
         if not chunk.choices:
             return
-        delta: ChoiceDelta = chunk.choices[0].delta
+        choice = chunk.choices[0]
+        if choice.finish_reason:
+            self.finish_reason = choice.finish_reason
+        delta: ChoiceDelta = choice.delta
         await self.handle_thinking(delta)
         await self.handle_content(delta)
         await self.handle_tool_calls(delta)
