@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import ssl
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import certifi
@@ -189,13 +190,16 @@ class AgentCore(AgentCoreEventEmitter):
                         if incomplete is not None:
                             error = incomplete
                             if msg.content.strip():
-                                history.append(msg)
+                                partial_msg = replace(msg, tool_calls=None)
+                                history.append(partial_msg)
                                 message_appended = True
-                                await self._emit_message(msg)
+                                await self._emit_message(partial_msg)
                             await self._emit_chunk(Chunk('error', f'{type(error).__name__}: {error}'))
                             break
                         history.append(msg)
                         message_appended = True
+                        if msg.tool_calls:
+                            await self._emit_chunk(Chunk('tool_calls', msg.tool_calls))
                         await self._emit_message(msg)
                         if not msg.tool_calls:
                             break

@@ -124,3 +124,51 @@ async def test_stop_with_tool_call_is_not_an_error(monkeypatch):
     assert isinstance(messages[1], AssistantMessage)
     assert messages[1].tool_calls == [ToolCall('c1', 'function', 'noop', '{}')]
     assert messages[-1].content == 'done'
+
+
+async def test_length_with_a_partial_tool_call_drops_the_tool_call(monkeypatch):
+    call = {'index': 0, 'id': 'c1', 'type': 'function', 'function': {'name': 'noop', 'arguments': '{"a": 1'}}
+    chunks = [_chunk('let me '), _chunk(tool_calls=[call]), _chunk(finish_reason='length')]
+    messages, error = await _run(monkeypatch, chunks)
+    assert isinstance(error, IncompleteTurnError)
+    assert messages[-1].content == 'let me '
+    assert messages[-1].tool_calls is None
+
+
+async def test_length_with_only_a_partial_tool_call_keeps_no_message(monkeypatch):
+    call = {'index': 0, 'id': 'c1', 'type': 'function', 'function': {'name': 'noop', 'arguments': '{"a": 1'}}
+    chunks = [_chunk(tool_calls=[call]), _chunk(finish_reason='length')]
+    messages, error = await _run(monkeypatch, chunks)
+    assert isinstance(error, IncompleteTurnError)
+    assert [type(m).__name__ for m in messages] == ['UserMessage']
+
+
+async def _emitted(monkeypatch, *streams: list[ChatCompletionChunk]) -> tuple[list[Chunk], Exception | None]:
+    core = AgentCore()
+    emitted: list[Chunk] = []
+
+    @core.on_chunk()
+    async def on_chunk(ev):
+        emitted.append(ev.payload)
+
+    monkeypatch.setattr(core, '_get_client', lambda _provider: _client(list(streams)))
+    _, error = await core.chat(Provider('m', 'http://x', 0, 'k'), [UserMessage('hi')])
+    return emitted, error
+
+
+async def test_incomplete_stream_does_not_emit_a_tool_calls_chunk(monkeypatch):
+    call = {'index': 0, 'id': 'c1', 'type': 'function', 'function': {'name': 'noop', 'arguments': '{"a": 1'}}
+    chunks = [_chunk('let me '), _chunk(tool_calls=[call]), _chunk(finish_reason='length')]
+    emitted, error = await _emitted(monkeypatch, chunks)
+    assert isinstance(error, IncompleteTurnError)
+    assert not any(chunk.type == 'tool_calls' for chunk in emitted)
+    assert emitted[-1].type == 'error'
+
+
+async def test_completed_tool_call_still_emits_a_tool_calls_chunk(monkeypatch):
+    call = {'index': 0, 'id': 'c1', 'type': 'function', 'function': {'name': 'noop', 'arguments': '{}'}}
+    first = [_chunk(tool_calls=[call]), _chunk(finish_reason='tool_calls')]
+    second = [_chunk('done'), _chunk(finish_reason='stop')]
+    emitted, error = await _emitted(monkeypatch, first, second)
+    assert error is None
+    assert any(chunk.type == 'tool_calls' for chunk in emitted)

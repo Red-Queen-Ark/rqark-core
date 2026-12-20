@@ -26,7 +26,6 @@ class ChunkHandler:
         tool_calls: list[ToolCall] | None = None
         if self.tc_acc:
             tool_calls = [self._to_tool_call(self.tc_acc[i]) for i in sorted(self.tc_acc)]
-            await self._emit_chunk(Chunk('tool_calls', tool_calls))
         if self.usage:
             await self._emit_chunk(Chunk('usage', self.usage))
         assistant_message = AssistantMessage(content=self.content, tool_calls=tool_calls, reasoning_content=self.reasoning or None, usage=self.usage)
