@@ -23,6 +23,10 @@ if TYPE_CHECKING:
 STOPPED_TOOL_RESULT = 'Error: the user stopped the turn before this tool returned'
 
 
+class IncompleteTurnError(RuntimeError):
+    """The provider ended the stream without a complete answer."""
+
+
 class AgentCore(AgentCoreEventEmitter):
     def __init__(self, agent_id: str = '', path: tuple[str, ...] = (), timeout: float = 300, tool_timeout: float = 120, extras: dict[str, Any] | None = None):
         super().__init__(agent_id, path)
@@ -118,6 +122,17 @@ class AgentCore(AgentCoreEventEmitter):
                 await handle_chunk.handle(chunk)
         return await handle_chunk.message()
 
+    def _incomplete_turn(self, msg: AssistantMessage, finish_reason: str | None) -> IncompleteTurnError | None:
+        if finish_reason in {'length', 'content_filter'}:
+            return IncompleteTurnError(f'the provider ended the stream with finish_reason={finish_reason}')
+        if msg.tool_calls:
+            return None
+        if msg.content.strip():
+            return None
+        if finish_reason not in {None, 'stop'}:
+            return IncompleteTurnError(f'the provider ended the stream with finish_reason={finish_reason}')
+        return IncompleteTurnError('the provider returned an empty answer with no tool call')
+
     def _partial_turn(self, history: list[Message], handle_chunk: ChunkHandler | None, message_appended: bool) -> list[Message]:
         """The turn as it stood when the caller cancelled it.
 
@@ -170,6 +185,15 @@ class AgentCore(AgentCoreEventEmitter):
                         message_appended = False
                         resp: AsyncStream = await client.chat.completions.create(**params)
                         msg = await self._parse_stream(resp, handle_chunk)
+                        incomplete = self._incomplete_turn(msg, handle_chunk.finish_reason)
+                        if incomplete is not None:
+                            error = incomplete
+                            if msg.content.strip():
+                                history.append(msg)
+                                message_appended = True
+                                await self._emit_message(msg)
+                            await self._emit_chunk(Chunk('error', f'{type(error).__name__}: {error}'))
+                            break
                         history.append(msg)
                         message_appended = True
                         await self._emit_message(msg)
