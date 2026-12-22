@@ -189,17 +189,13 @@ None. `rqark-core` is a stateless library and does not own, connect to, or persi
   - Local commands (per `AGENTS.md`): `uv run ruff check --fix`, `uv run ty check --fix`, optionally `uv run pyright`, `uv run mypy`, and `uv run pytest`.
 - **Conventions**: no code comments; PEP 758 `except A, B:` syntax is valid here. Commit/PR/release conventions are defined in `CONTRIBUTING.md`; merge commits only, squash merge and `git revert` prohibited.
 
-## 9. Future Considerations / Roadmap
-
-No roadmap is defined in this repository. Known context from the ecosystem description: `rqark-core` is the stateless engine at the bottom of the stack, wrapped by `rqark-app` (stateful sessions/agents/providers) and consumed by the application layer. Public API stability is not declared. Specific future work: TBD.
-
-## 10. Project Identification
+## 9. Project Identification
 
 - **Project Name**: rqark-core (Red Queen Ark Core)
 - **Primary Contact / Team**: RedQueenArk (package author); maintainers via repository issues — specific individuals TBD
 - **License**: MIT
 
-## 11. Glossary / Acronyms
+## 10. Glossary / Acronyms
 
 - **RQArk / Red Queen Ark**: the ecology system this package belongs to; name references the AI system in Resident Evil and the Umbrella Corporation's underground facility.
 - **AgentCore**: the main agent orchestration class in this package.
