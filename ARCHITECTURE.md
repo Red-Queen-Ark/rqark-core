@@ -13,7 +13,7 @@ rqark-core/
 │   ├── _core/               Internal chat-loop machinery (event emission, stream/tool handling)
 │   ├── func/                Epistemic URL grading, image MIME helpers
 │   ├── libs/                Generic event emitter, .gitignore matcher
-│   ├── prompts/             Base prompt set (datetime, platform, role, subagent, …)
+│   ├── prompts/             Base prompt set (datetime, platform, role, subagent, ...)
 │   ├── tools/               Built-in tools (files, exec, web, subagent, plan)
 │   │   └── git/             GitHub / GitLab / Gitea tools over shared BaseGitTool
 │   └── types/               Message, chunk, prompt, tool, provider, event types
@@ -159,8 +159,8 @@ None. `rqark-core` is a stateless library and does not own, connect to, or persi
 - **Distribution**: Python package, built with `hatchling` (`uv build`), published to PyPI and to a Gitea PyPI registry.
 - **Versioning**: semantic versioning per `CONTRIBUTING.md`; below 1.0.0 releases are published with the pre-release flag.
 - **CI/CD**: Gitea Actions workflows under `.gitea/workflows/`:
-  - `pypi.yaml` — on `v*` tag push or manual dispatch: checkout, install `uv`, install Python 3.14, `uv build`, `uv publish` to Gitea PyPI using `REGISTRY_USERNAME` / `REGISTRY_PASSWORD` secrets.
-  - `pypi-hub.yaml` — same trigger and steps, publishing to PyPI using `PYPI_API_TOKEN`.
+  - `pypi.yaml` - on `v*` tag push or manual dispatch: checkout, install `uv`, install Python 3.14, `uv build`, `uv publish` to Gitea PyPI using `REGISTRY_USERNAME` / `REGISTRY_PASSWORD` secrets.
+  - `pypi-hub.yaml` - same trigger and steps, publishing to PyPI using `PYPI_API_TOKEN`.
   - There is no CI test workflow; checks are run locally before pushing (per `CONTRIBUTING.md`).
 - **Cloud provider**: TBD (only execution runners are GitHub-style `ubuntu-latest` runners for release workflows).
 - **Monitoring**: TBD / none defined in this repository.
@@ -172,7 +172,7 @@ None. `rqark-core` is a stateless library and does not own, connect to, or persi
 - **Authorization**: None enforced by `rqark-core`; it runs with the host process's permissions. Callers are responsible for deciding what tools and filesystem/subprocess access an agent receives.
 - **Data encryption**: In transit only, via HTTPS/TLS; `AgentCore._get_client` builds an SSL context with `certifi.where()`. No at-rest encryption in this library.
 - **Key/credential handling**: API keys and git tokens are passed as plain string parameters and are never persisted by this library. Git token support avoids printing the token in clone error output (masked as `***`); `BaseGitTool.params()` may include the token when requested by a host UI. Secrets in CI are provided via workflow secrets (`REGISTRY_USERNAME`, `REGISTRY_PASSWORD`, `PYPI_API_TOKEN`).
-- **Tool execution surface**: `Exec` runs shell/commands with a command-length limit and timeout; git clone restricts the destination to `<cwd>/repos` and rejects path traversal outside that directory; `Grep` respects `.gitignore`; `Grep`/`ListDir` skip common dependency/cache directories (SKIP_DIRS). `WebSearch` and `WebFetch` apply URL/keyword blacklists and epistemic grading to reduce untrusted content. These are safeguards, not sandboxing — isolation is expected from the host (e.g. `rqark-sandbox`).
+- **Tool execution surface**: `Exec` runs shell/commands with a command-length limit and timeout; git clone restricts the destination to `<cwd>/repos` and rejects path traversal outside that directory; `Grep` respects `.gitignore`; `Grep`/`ListDir` skip common dependency/cache directories (SKIP_DIRS). `WebSearch` and `WebFetch` apply URL/keyword blacklists and epistemic grading to reduce untrusted content. These are safeguards, not sandboxing - isolation is expected from the host (e.g. `rqark-sandbox`).
 - **Supply chain**: dependency versions are locked in `uv.lock`; package builds are reproducible through `uv`.
 
 ## 8. Development & Testing Environment
@@ -183,16 +183,16 @@ None. `rqark-core` is a stateless library and does not own, connect to, or persi
 - **Dev dependencies**: `pytest`, `pytest-asyncio`, `ruff`, `ty`, `pyright`, `mypy`.
 - **Testing**: `pytest` with `asyncio_mode = "auto"`, `testpaths = ["tests"]`; test modules covering chat, partial turns, tool concurrency/context, prompts, grep, git tools, subagent timeout, convert document, exec, finish reasons, usage.
 - **Code quality tools**:
-  - `ruff` — format and lint (`line-length = 240`, single quotes, target `py314`, rules `E,F,I,N,W`, `E501` ignored).
-  - `ty` — primary type checker (excludes `tests/`, Python 3.14).
-  - `pyright` / `mypy` — secondary type checks, Python 3.14.
+  - `ruff` - format and lint (`line-length = 240`, single quotes, target `py314`, rules `E,F,I,N,W`, `E501` ignored).
+  - `ty` - primary type checker (excludes `tests/`, Python 3.14).
+  - `pyright` / `mypy` - secondary type checks, Python 3.14.
   - Local commands (per `AGENTS.md`): `uv run ruff check --fix`, `uv run ty check --fix`, optionally `uv run pyright`, `uv run mypy`, and `uv run pytest`.
 - **Conventions**: no code comments; PEP 758 `except A, B:` syntax is valid here. Commit/PR/release conventions are defined in `CONTRIBUTING.md`; merge commits only, squash merge and `git revert` prohibited.
 
 ## 9. Project Identification
 
 - **Project Name**: rqark-core (Red Queen Ark Core)
-- **Primary Contact / Team**: RedQueenArk (package author); maintainers via repository issues — specific individuals TBD
+- **Primary Contact / Team**: RedQueenArk (package author); maintainers via repository issues - specific individuals TBD
 - **License**: MIT
 
 ## 10. Glossary / Acronyms
@@ -204,7 +204,7 @@ None. `rqark-core` is a stateless library and does not own, connect to, or persi
 - **Tool**: a `BaseTool` implementation an agent can call (files, search, git, exec, subagent, plan).
 - **SubAgent**: an isolated child agent with its own context and tools, invoked as a tool.
 - **Chunk**: a streamed incremental event (`reasoning_content`, `content`, `tool_calls`, `tool_result`, `usage`, `error`).
-- **Epistemic grading**: source-trust tiering of URLs (tiers 1–5 and untrusted tier 0).
+- **Epistemic grading**: source-trust tiering of URLs (tiers 1-5 and untrusted tier 0).
 - **PlanUpdate / PlanItem**: session plan tracking with statuses `pending`, `in_progress`, `completed`, `cancelled`.
 - **PEP 561 (`py.typed`)**: marker indicating the package ships inline type information.
 - **uv**: Python package/project manager used for installs, builds, and publishing.
